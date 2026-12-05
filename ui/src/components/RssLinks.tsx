@@ -8,10 +8,10 @@ const RssLinks = ({ feedId }: RssLinksProps) => {
   const [copiedText, setCopiedText] = useState<string>('');
   const [audioOnly, setAudioOnly] = useState(false);
 
-  const getRssLink = () => `${window.location.host}/${feedId}/feed${audioOnly ? '?audioOnly' : ''}`;
+  const getRssLink = () => `${window.location.origin}/${feedId}/feed${audioOnly ? '?audioOnly' : ''}`;
 
   const copyRssLink = () => {
-    void navigator.clipboard.writeText(`${window.location.protocol}//${getRssLink()}`).then(() => {
+    void navigator.clipboard.writeText(getRssLink()).then(() => {
       setCopiedText('Copied link to RSS feed 🎉');
       setTimeout(() => setCopiedText(''), 2000);
     });
@@ -20,7 +20,7 @@ const RssLinks = ({ feedId }: RssLinksProps) => {
   return (
     <div className="flex h-24 flex-col items-center gap-6">
       <div className="flex gap-4">
-        <a href={`podcast://${getRssLink()}`}>
+        <a href={getRssLink().replace(/^https?:/, 'podcast:')}>
           <img className="h-10 w-10" src="/assets/applepodcasts.svg" alt="Apple Podcasts" />
         </a>
         <a href={`pktc://subscribe/${getRssLink()}`}>

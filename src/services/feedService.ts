@@ -27,8 +27,9 @@ const generatePodcastFeed = async (baseUrl: string, feedId: string, isAudioOnly:
   const config = await configService.getConfig();
 
   if (!isAudioOnly) {
-    const [firstVideo] = feedData.videos;
-    if (firstVideo) await queueService.addVideoToDownloadQueue(firstVideo.id);
+    for (const video of feedData.videos.slice(0, config.autoDownloadCount)) {
+      await queueService.addVideoToDownloadQueue(video.id);
+    }
   }
 
   const rssFeed = new Podcast({

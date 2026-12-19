@@ -1,4 +1,5 @@
 import { google, youtube_v3 } from 'googleapis';
+import { withCache } from 'podcast-feeds';
 import configService from './configService';
 import channelValidator from '../validators/channelValidator';
 import playlistValidator from '../validators/playlistValidator';
@@ -20,7 +21,19 @@ const getYoutube = async () => {
   return youtubeInstance;
 };
 
-const getChannel = async (channelId: string, excludeVideos: boolean) => {
+const getFeed = async (feedId: string) => {
+  if (feedId.startsWith('UC')) {
+    return await getChannel(feedId);
+  }
+
+  if (feedId.startsWith('PL') || feedId.startsWith('UU')) {
+    return await getPlaylist(feedId);
+  }
+
+  return undefined;
+};
+
+const getChannel = async (channelId: string) => {
   const youtube = await getYoutube();
 
   const channelResult = await youtube.channels
@@ -50,12 +63,10 @@ const getChannel = async (channelId: string, excludeVideos: boolean) => {
     return undefined;
   }
 
-  const videos = excludeVideos ? [] : await getVideosForChannel(channelId);
-
-  return { ...channel, videos };
+  return channel;
 };
 
-const getPlaylist = async (playlistId: string, excludeVideos: boolean) => {
+const getPlaylist = async (playlistId: string) => {
   const youtube = await getYoutube();
 
   const playlistResult = await youtube.playlists
@@ -72,7 +83,7 @@ const getPlaylist = async (playlistId: string, excludeVideos: boolean) => {
 
   if (!channelId) return undefined;
 
-  const channel = await getChannel(channelId, excludeVideos);
+  const channel = await getChannel(channelId);
   const playlistName = playlistId.startsWith('UU') ? `${channel?.name} (Members-Only)` : playlistResult.snippet?.title;
 
   const { data: playlist, error } = playlistValidator.safeParse({
@@ -89,13 +100,11 @@ const getPlaylist = async (playlistId: string, excludeVideos: boolean) => {
     return undefined;
   }
 
-  const videos = excludeVideos ? [] : await getVideosForPlaylist(playlistId);
-
-  return { ...playlist, videos };
+  return playlist;
 };
 
-const getVideosForChannel = async (channelId: string) => {
-  const playlistId = channelId.replace(/^UC/, 'UU');
+const getVideos = async (feedId: string) => {
+  const playlistId = feedId.replace(/^UC/, 'UU');
   return await getVideosForPlaylist(playlistId);
 };
 
@@ -192,4 +201,9 @@ const getDate = (videoPublishedAt: string | null | undefined, playlistVideoPubli
     : videoPublishedDate.toISOString();
 };
 
-export default { getChannel, getPlaylist };
+const { cacheTimeToLive } = await configService.getConfig();
+
+export default {
+  getFeed: withCache({ cacheKey: (feedId) => `feed-${feedId}`, timeToLive: cacheTimeToLive }, getFeed),
+  getVideos: withCache({ cacheKey: (feedId) => `videos-${feedId}`, timeToLive: cacheTimeToLive }, getVideos),
+};

@@ -1,78 +1,139 @@
-import { Podcast } from 'podcast';
-import youtubeService from './youtubeService';
-import queueService from './queueService';
-import cacheService from './cacheService';
+import {
+  createContentManager,
+  createContentServer,
+  createDownloadManager,
+  createEventBus,
+  createFeedDataProvider,
+  createFeedGenerator,
+  createStreamingProvider,
+  createWebServer,
+  type FeedContent,
+  type FeedData,
+} from 'podcast-feeds';
+import env from '../env';
 import configService from './configService';
+import videoService from './videoService';
+import youtubeService from './youtubeService';
 
-const getFeedData = cacheService.withCache(
-  { cacheKey: 'feed-data' },
-  async (feedId: string, excludeVideos: boolean = false) => {
-    if (feedId.startsWith('UC')) {
-      return await youtubeService.getChannel(feedId, excludeVideos);
-    }
+const streamingUrlTimeToLive = 600;
 
-    if (feedId.startsWith('PL') || feedId.startsWith('UU')) {
-      return await youtubeService.getPlaylist(feedId, excludeVideos);
-    }
-
-    return undefined;
-  },
-);
-
-const generatePodcastFeed = async (baseUrl: string, feedId: string, isAudioOnly: boolean) => {
-  const feedData = await getFeedData(feedId);
-
-  if (!feedData) return undefined;
-
+const createVideoFeedServer = async () => {
   const config = await configService.getConfig();
+  const eventBus = createEventBus();
 
-  if (!isAudioOnly) {
-    for (const video of feedData.videos.slice(0, config.autoDownloadCount)) {
-      await queueService.addVideoToDownloadQueue(video.id);
-    }
+  const videoFileExtension = config.maximumCompatibility ? 'mp4' : 'm3u8';
+
+  const contentManager = config.downloadVideos
+    ? await createContentManager({
+        configuration: {
+          contentFolder: env.CONTENT_FOLDER_PATH,
+          getContentFileName: (contentId) => `${contentId}.${videoFileExtension}`,
+        },
+      })
+    : undefined;
+
+  if (contentManager) {
+    createDownloadManager({
+      configuration: { downloadLatestNumberOfItems: config.autoDownloadCount },
+      eventBus,
+      contentManager,
+      downloadContent: videoService.downloadVideo,
+    });
   }
 
-  const rssFeed = new Podcast({
-    title: feedData.name,
-    description: feedData.description,
-    author: feedData.name,
-    feedUrl: `${baseUrl}/${feedId}/feed${getQueryParams(isAudioOnly)}`,
-    siteUrl: feedData.link,
-    imageUrl: feedData.imageUrl,
+  const feedDataProvider = createFeedDataProvider({
+    eventBus,
+    fetchFeedData: (feedId, options) => fetchFeedData(feedId, `${options.baseUrl}/${feedId}/feed`),
+    fetchFeedContent: (feedData, options) =>
+      fetchFeedContent(
+        feedData,
+        (videoId) => `${options.baseUrl}/videos/${encodeURIComponent(videoId)}`,
+        config.maximumCompatibility ? 'MP4' : 'HLS',
+      ),
   });
 
-  feedData.videos.forEach((video) =>
-    rssFeed.addItem({
-      title: video.title,
-      itunesTitle: video.title,
-      description: `${video.description}\n\n${video.link}`,
-      date: new Date(video.date),
-      enclosure: {
-        url: `${baseUrl}/videos/${video.id}${getQueryParams(isAudioOnly)}`,
-        type: isAudioOnly ? 'audio/mp3' : 'video/mp4',
-      },
-      customElements:
-        isAudioOnly || config.maximumCompatibility
-          ? []
-          : [
-              {
-                'podcast:alternateEnclosure': [
-                  { _attr: { type: 'application/x-mpegURL', length: 0 } },
-                  { 'podcast:source': { _attr: { uri: `${baseUrl}/videos/${video.id}.m3u8` } } },
-                ],
-              },
-            ],
-      url: video.link,
-      itunesDuration: video.duration,
+  const contentProvider =
+    contentManager && config.maximumCompatibility
+      ? { contentManager }
+      : {
+          contentManager,
+          streamingProvider: createStreamingProvider({
+            configuration: { cacheStreamingUrlTimeToLive: streamingUrlTimeToLive },
+            fetchStreamingUrl: videoService.getVideoStreamingUrl,
+          }),
+        };
+
+  const contentServer = createContentServer({
+    configuration: { getContentServerUrl: ({ fileName }) => `/content/${fileName}` },
+    eventBus,
+    ...contentProvider,
+  });
+
+  return createWebServer({
+    configuration: { feedApiRoute: '/:feedId/feed', contentApiRoute: '/videos/:contentId' },
+    feedGenerator: createFeedGenerator({ feedDataProvider }),
+    contentServer,
+  });
+};
+
+const createAudioFeedServer = () => {
+  const eventBus = createEventBus();
+
+  const feedDataProvider = createFeedDataProvider({
+    eventBus,
+    fetchFeedData: (feedId, options) => fetchFeedData(feedId, `${options.baseUrl}/${feedId}/audio`),
+    fetchFeedContent: (feedData, options) =>
+      fetchFeedContent(feedData, (videoId) => `${options.baseUrl}/audio/${encodeURIComponent(videoId)}`, 'MP3'),
+  });
+
+  const contentServer = createContentServer({
+    configuration: { getContentServerUrl: ({ fileName }) => `/content/${fileName}` },
+    eventBus,
+    streamingProvider: createStreamingProvider({
+      configuration: { cacheStreamingUrlTimeToLive: streamingUrlTimeToLive },
+      fetchStreamingUrl: videoService.getAudioStreamingUrl,
     }),
-  );
+  });
 
-  return rssFeed.buildXml();
+  return createWebServer({
+    configuration: { feedApiRoute: '/:feedId/audio', contentApiRoute: '/audio/:contentId' },
+    feedGenerator: createFeedGenerator({ feedDataProvider }),
+    contentServer,
+  });
 };
 
-const getQueryParams = (isAudioOnly: boolean) => {
-  if (isAudioOnly) return '?audioOnly';
-  return '';
+const fetchFeedData = async (feedId: string, feedUrl: string): Promise<FeedData | undefined> => {
+  const feed = await youtubeService.getFeed(feedId);
+
+  if (!feed) return undefined;
+
+  return {
+    feedId: feed.id,
+    title: feed.name,
+    description: feed.description,
+    feedUrl,
+    sourceUrl: feed.link,
+    imageUrl: feed.imageUrl,
+  };
 };
 
-export default { getFeedData, generatePodcastFeed };
+const fetchFeedContent = async (
+  feedData: FeedData,
+  getContentUrl: (videoId: string) => string,
+  contentType: FeedContent['contentType'],
+): Promise<FeedContent[]> => {
+  const videos = await youtubeService.getVideos(feedData.feedId);
+
+  return videos.map((video) => ({
+    contentId: video.id,
+    title: video.title,
+    description: `${video.description}\n\n${video.link}`,
+    date: new Date(video.date),
+    duration: video.duration,
+    contentUrl: getContentUrl(video.id),
+    contentType,
+    sourceUrl: video.link,
+  }));
+};
+
+export default { createVideoFeedServer, createAudioFeedServer };

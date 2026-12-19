@@ -8,7 +8,7 @@ const RssLinks = ({ feedId }: RssLinksProps) => {
   const [copiedText, setCopiedText] = useState<string>('');
   const [audioOnly, setAudioOnly] = useState(false);
 
-  const getRssLink = () => `${window.location.origin}/${feedId}/feed${audioOnly ? '?audioOnly' : ''}`;
+  const getRssLink = () => `${window.location.origin}/${feedId}/${audioOnly ? 'audio' : 'feed'}`;
 
   const copyRssLink = () => {
     void navigator.clipboard.writeText(getRssLink()).then(() => {

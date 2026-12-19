@@ -1,7 +1,10 @@
-import router from './router';
+import createRouter from './router';
+import feedService from './services/feedService';
 import startupService from './services/startupService';
 
 await startupService.startApplication();
+
+const router = createRouter(await feedService.createVideoFeedServer(), feedService.createAudioFeedServer());
 
 Bun.serve({
   port: 3001,

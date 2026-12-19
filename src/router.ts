@@ -1,69 +1,58 @@
-import { Hono } from 'hono';
+import { Hono, type Context } from 'hono';
 import { serveStatic } from 'hono/bun';
-import feedService from './services/feedService';
-import videoService from './services/videoService';
+import type { WebServer } from 'podcast-feeds';
 import env from './env';
-import queueService from './services/queueService';
 import searchService from './services/searchService';
+import youtubeService from './services/youtubeService';
 
-const router = new Hono();
-router.get('/', serveStatic({ path: `${env.UI_FOLDER_PATH}/index.html` }));
-router.get('/favicon.ico', serveStatic({ path: `${env.UI_FOLDER_PATH}/favicon.ico` }));
-router.get('/robots.txt', serveStatic({ path: `${env.UI_FOLDER_PATH}/robots.txt` }));
-router.get('/assets/*', serveStatic({ root: `${env.UI_FOLDER_PATH}` }));
+const createRouter = (...feedServers: WebServer[]) => {
+  const router = new Hono();
+  router.get('/', serveStatic({ path: `${env.UI_FOLDER_PATH}/index.html` }));
+  router.get('/favicon.ico', serveStatic({ path: `${env.UI_FOLDER_PATH}/favicon.ico` }));
+  router.get('/robots.txt', serveStatic({ path: `${env.UI_FOLDER_PATH}/robots.txt` }));
+  router.get('/assets/*', serveStatic({ root: `${env.UI_FOLDER_PATH}` }));
 
-router.get('/api/search/:searchText', async (context) => {
-  const { searchText } = context.req.param();
+  router.get('/api/search/:searchText', async (context) => {
+    const { searchText } = context.req.param();
 
-  const searchResult = await searchService.searchChannels(searchText);
+    const searchResult = await searchService.searchChannels(searchText);
 
-  if (!searchResult) {
-    return context.text('Server Error - Could not find channel or playlist', 500);
-  }
+    if (!searchResult) {
+      return context.text('Server Error - Could not find channel or playlist', 500);
+    }
 
-  const excludeVideos = true;
-  const feedData = await feedService.getFeedData(searchResult, excludeVideos);
+    const feed = await youtubeService.getFeed(searchResult);
 
-  return context.json(feedData);
-});
+    return context.json(feed);
+  });
 
-router.get('/:feedId/feed', async (context) => {
-  const { feedId } = context.req.param();
-  const host = context.req.header('host') ?? '';
-  const isHttps = context.req.header('x-forwarded-proto') === 'https';
-  const baseUrl = `${isHttps ? 'https' : 'http'}://${host}`;
-  const searchParams = new URL(context.req.url).searchParams;
-  const isAudioOnly = searchParams.get('audioOnly') !== null && searchParams.get('audioOnly') !== 'false';
+  router.get('/:feedId/feed', async (context, next) => {
+    if (!isAudioOnly(context)) return await next();
 
-  const podcastFeed = await feedService.generatePodcastFeed(baseUrl, feedId, isAudioOnly);
+    return context.redirect(`/${encodeURIComponent(context.req.param('feedId'))}/audio`, 301);
+  });
 
-  if (!podcastFeed) {
-    return context.text('Server Error - Could not generate podcast feed', 500);
-  }
+  router.get('/videos/:videoId', async (context, next) => {
+    const videoIdParam = context.req.param('videoId');
+    const videoId = videoIdParam.replace(/\.(m3u8|mp4)$/i, '');
 
-  return context.text(podcastFeed, 200, { 'Content-Type': 'application/rss+xml' });
-});
+    if (isAudioOnly(context)) return context.redirect(`/audio/${encodeURIComponent(videoId)}`, 301);
 
-router.get('/videos/:videoId', async (context) => {
-  const videoIdParam = context.req.param('videoId');
-  const isHls = /\.m3u8$/i.test(videoIdParam);
-  const videoId = videoIdParam.replace(/\.(m3u8|mp4)$/i, '');
-  const searchParams = new URL(context.req.url).searchParams;
-  const isAudioOnly = searchParams.get('audioOnly') !== null && searchParams.get('audioOnly') !== 'false';
+    if (videoId !== videoIdParam) return context.redirect(`/videos/${encodeURIComponent(videoId)}`, 301);
 
-  const videoUrl = await videoService.getVideoUrl(videoId, isAudioOnly, isHls);
+    return await next();
+  });
 
-  if (!isAudioOnly && !videoUrl?.startsWith('/content')) {
-    await queueService.addVideoToDownloadQueue(videoId, { addToFrontOfQueue: true, allowLowerQuality: true });
-  }
+  feedServers.forEach((feedServer) => router.route('/', feedServer));
 
-  if (!videoUrl) {
-    return context.text('Video is not available yet', 503, { 'Retry-After': '60' });
-  }
+  router.get('/*', serveStatic({ path: `${env.UI_FOLDER_PATH}/index.html` }));
 
-  return context.redirect(videoUrl, 302);
-});
+  return router;
+};
 
-router.get('/*', serveStatic({ path: `${env.UI_FOLDER_PATH}/index.html` }));
+const isAudioOnly = (context: Context) => {
+  const audioOnly = context.req.query('audioOnly');
+  return audioOnly !== undefined && audioOnly !== 'false';
+};
 
-export default router;
+export default createRouter;

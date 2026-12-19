@@ -5,7 +5,11 @@ import env from '../env';
 
 const configFile = Bun.file(`${env.CONFIG_FOLDER_PATH}/settings.json`);
 
-const getConfig = async () => {
+let configPromise: ReturnType<typeof loadConfig> | undefined;
+
+const getConfig = () => (configPromise ??= loadConfig());
+
+const loadConfig = async () => {
   await verifyConfigFolderExists();
   await verifyConfigFileExists();
 

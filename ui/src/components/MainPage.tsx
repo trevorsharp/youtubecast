@@ -1,6 +1,6 @@
+import { indexRoute } from '../routes';
 import Search from './Search';
 import SearchResult from './SearchResult';
-import { indexRoute } from '../routes';
 
 const MainPage = () => {
   const { _splat: searchText } = indexRoute.useParams();

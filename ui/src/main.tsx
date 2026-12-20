@@ -1,8 +1,10 @@
+import './index.css';
+
+import { createRouter, RouterProvider } from '@tanstack/react-router';
 import { StrictMode } from 'react';
 import ReactDOM from 'react-dom/client';
-import { RouterProvider, createRouter } from '@tanstack/react-router';
+
 import { routeTree } from './routes';
-import './index.css';
 
 const router = createRouter({ routeTree });
 

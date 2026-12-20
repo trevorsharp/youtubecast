@@ -1,4 +1,5 @@
 import { createRootRoute, createRoute } from '@tanstack/react-router';
+
 import MainPage from './components/MainPage';
 
 const rootRoute = createRootRoute();
@@ -18,4 +19,4 @@ const indexRoute = createRoute({
 
 const routeTree = rootRoute.addChildren([indexRoute]);
 
-export { routeTree, indexRoute };
+export { indexRoute, routeTree };

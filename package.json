@@ -1,7 +1,9 @@
 {
   "name": "youtubecast",
   "scripts": {
-    "dev": "bun run --hot index.ts",
+    "dev": "bun run --parallel dev:server dev:ui",
+    "dev:server": "bun run --hot index.ts",
+    "dev:ui": "cd ui && bun run dev",
     "start": "bun run index.ts",
     "build": "cd ui && bun run build",
     "lint": "tsc --noEmit && prettier --check . && eslint .",

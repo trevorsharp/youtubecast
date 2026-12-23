@@ -4,4 +4,9 @@ import { defineConfig } from 'vite';
 
 export default defineConfig({
   plugins: [react(), tailwindcss()],
+  server: {
+    proxy: {
+      '^/(api|videos)/|^/[^/]+/feed': { target: 'http://localhost:3001' },
+    },
+  },
 });

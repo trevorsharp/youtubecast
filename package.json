@@ -11,6 +11,7 @@
     "typescript": "^5"
   },
   "dependencies": {
+    "@hono/bun": "1.0.3",
     "hono": "4.13.16",
     "podcast-feeds": "git+https://github.com/trevorsharp/podcast-feeds.git#161be4b0b1c6f2d2ed52e6883b8f8cf6eb483edd",
     "zod": "4.6.6"

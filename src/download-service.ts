@@ -1,9 +1,11 @@
 import { rename } from 'node:fs/promises';
+import { parse } from 'node:path';
 
 import { $ } from 'bun';
 import type { ContentManager } from 'podcast-feeds';
 
-import * as youtubeService from './youtube-service';
+import * as streamingService from './streaming-service';
+import * as youTubeService from './youtube-service';
 
 const VIDEO_FORMAT =
   'bestvideo[vcodec^=avc1][height<=1080]+bestaudio[acodec^=mp4a][vcodec=none]/best[vcodec^=avc1][acodec^=mp4a][height<=1080]';
@@ -11,31 +13,32 @@ const VIDEO_FORMAT =
 const HLS_OUTPUT_OPTIONS = ['-f', 'hls', '-hls_playlist_type', 'vod', '-hls_flags', 'single_file'];
 const MP4_OUTPUT_OPTIONS = ['-movflags', '+faststart'];
 
-export const downloadVideo = async (videoId: string, contentManager: ContentManager) => {
-  const filePath = contentManager.getContentFilePath(videoId);
-  if (!filePath) return;
+export const removeLeftoverTemporaryFiles = () => $`rm -f ./content/*.{temp,video,audio,part}*`.nothrow().quiet();
 
-  const temporaryFilePrefix = filePath.replace(/\.[^.]+$/, '.temp');
-  const temporaryFilePath = filePath.replace(/(\.[^.]+)$/, '.temp$1');
+export const downloadVideo = async (contentId: string, contentManager: ContentManager) => {
+  const filePath = contentManager.getContentFilePath(contentId);
+  if (!filePath) {
+    return;
+  }
+
+  const { dir, name, ext } = parse(filePath);
+  const temporaryFilePrefix = `${dir}/${name}.temp`;
+  const temporaryFilePath = `${temporaryFilePrefix}${ext}`;
   const downloadFilePath = `${temporaryFilePrefix}.download.mp4`;
 
-  const outputOptions = filePath.endsWith('.m3u8')
-    ? [...HLS_OUTPUT_OPTIONS, '-hls_segment_filename', filePath.replace(/\.m3u8$/, '.ts')]
-    : MP4_OUTPUT_OPTIONS;
+  const outputOptions =
+    ext === '.m3u8' ? [...HLS_OUTPUT_OPTIONS, '-hls_segment_filename', `${dir}/${name}.ts`] : MP4_OUTPUT_OPTIONS;
 
-  console.log(`Starting video download (${videoId})`);
-
-  const removeTemporaryFiles = () => $`rm -f ${temporaryFilePrefix}*`.nothrow().quiet();
-  await removeTemporaryFiles();
+  console.log(`Starting video download (${contentId})`);
 
   await $`yt-dlp \
       --quiet \
-      ${youtubeService.ytDlpOptions} \
-      ${youtubeService.videoExtractorOption} \
+      ${streamingService.ytDlpOptions} \
+      ${streamingService.videoExtractorOption} \
       --format=${VIDEO_FORMAT} \
       --merge-output-format=mp4 \
       --output=${downloadFilePath} \
-      ${youtubeService.getVideoLink(videoId)} && \
+      ${youTubeService.getVideoLink(contentId)} && \
     ffmpeg \
       -i ${downloadFilePath} \
       -y \
@@ -48,7 +51,7 @@ export const downloadVideo = async (videoId: string, contentManager: ContentMana
       ${temporaryFilePath}
     `
     .then(() => rename(temporaryFilePath, filePath))
-    .then(() => console.log(`Finished video download (${videoId})`))
-    .catch((error) => console.error(`Failed to download video (${videoId}) - ${error.info?.stderr ?? error}`))
-    .finally(removeTemporaryFiles);
+    .then(() => console.log(`Finished video download (${contentId})`))
+    .catch((error) => console.error(`Failed to download video (${contentId}) - ${error.info?.stderr ?? error}`))
+    .finally(() => $`rm -f ${temporaryFilePrefix}*`.nothrow().quiet());
 };

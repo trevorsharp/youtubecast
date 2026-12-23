@@ -7,7 +7,9 @@ const getSearchText = (rawSearch: string) => {
     .filter((segment) => segment)
     .map((segment) => decodeURI(segment));
 
-  if ((path === 'channel' || path === 'c' || path === 'user') && path2) return path2;
+  if ((path === 'channel' || path === 'c' || path === 'user') && path2) {
+    return path2;
+  }
 
   return path ?? '';
 };

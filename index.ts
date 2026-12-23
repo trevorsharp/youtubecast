@@ -1,6 +1,6 @@
+import { serveStatic } from '@hono/bun';
 import { $ } from 'bun';
 import { Hono } from 'hono';
-import { serveStatic } from 'hono/bun';
 import {
   createContentManager,
   createContentServer,
@@ -17,49 +17,45 @@ import {
 import { config } from './src/config';
 import * as downloadService from './src/download-service';
 import * as searchService from './src/search-service';
-import * as youtubeService from './src/youtube-service';
+import * as streamingService from './src/streaming-service';
+import * as youTubeService from './src/youtube-service';
 
 await $`yt-dlp --update-to nightly`.nothrow();
+await downloadService.removeLeftoverTemporaryFiles();
 
-const createYoutubeFeedDataProvider = ({
+const createYouTubeFeedDataProvider = ({
   eventBus,
-  feedPath,
-  contentPath,
+  urlQuery = '',
   contentType,
 }: {
   eventBus: EventBus;
-  feedPath: string;
-  contentPath: string;
+  urlQuery?: string;
   contentType: FeedContent['contentType'];
 }) =>
   createFeedDataProvider({
-    configuration: {
-      cacheFeedDataTimeToLive: config.cacheTimeToLive,
-      cacheFeedContentTimeToLive: config.cacheTimeToLive,
-    },
     eventBus,
     fetchFeedData: (feedId, options) =>
-      youtubeService.getFeed(feedId).then((feed) =>
+      youTubeService.fetchFeed(feedId).then((feed) =>
         feed
           ? {
               feedId: feed.id,
               title: feed.name,
               description: feed.description,
-              feedUrl: `${options.baseUrl}/${encodeURIComponent(feed.id)}/${feedPath}`,
+              feedUrl: `${options.baseUrl}/${encodeURIComponent(feed.id)}/feed${urlQuery}`,
               sourceUrl: feed.link,
               imageUrl: feed.imageUrl,
             }
           : undefined,
       ),
     fetchFeedContent: (feedData, options) =>
-      youtubeService.getVideos(feedData.feedId).then((videos) =>
+      youTubeService.fetchVideosForFeed(feedData.feedId).then((videos) =>
         videos.map((video) => ({
           contentId: video.id,
           title: video.title,
           description: `${video.description}\n\n${video.link}`,
           date: video.date,
           duration: video.duration,
-          contentUrl: `${options.baseUrl}/${contentPath}/${encodeURIComponent(video.id)}`,
+          contentUrl: `${options.baseUrl}/videos/${encodeURIComponent(video.id)}${urlQuery}`,
           contentType,
           sourceUrl: video.link,
         })),
@@ -67,6 +63,13 @@ const createYoutubeFeedDataProvider = ({
   });
 
 const getContentServerUrl = ({ fileName }: { fileName: string }) => `/content/${fileName}`;
+
+const streamingConfiguration = { cacheStreamingUrlTimeToLive: 10 * 60 };
+
+const webServerConfiguration = {
+  feedApiRoute: '/:feedId/feed',
+  contentApiRoute: '/videos/:contentId',
+} as const;
 
 const videoEventBus = createEventBus();
 
@@ -87,67 +90,56 @@ if (contentManager) {
   });
 }
 
-const videoContentProvider =
-  contentManager && config.maximumCompatibility
-    ? { contentManager }
-    : {
-        contentManager,
-        streamingProvider: createStreamingProvider({
-          configuration: { cacheStreamingUrlTimeToLive: 10 * 60 },
-          fetchStreamingUrl: youtubeService.getVideoStreamingUrl,
-        }),
-      };
+const videoFeedDataProvider = createYouTubeFeedDataProvider({
+  eventBus: videoEventBus,
+  contentType: config.maximumCompatibility ? 'MP4' : 'HLS',
+});
+
+const videoContentServer = createContentServer({
+  configuration: { getContentServerUrl },
+  eventBus: videoEventBus,
+  contentManager,
+  streamingProvider: createStreamingProvider({
+    configuration: streamingConfiguration,
+    fetchStreamingUrl: config.maximumCompatibility ? async () => undefined : streamingService.getVideoStreamingUrl,
+  }),
+});
 
 const videoWebServer = createWebServer({
-  configuration: {
-    feedApiRoute: '/:feedId/feed',
-    contentApiRoute: '/videos/:contentId',
-  },
-  feedGenerator: createFeedGenerator({
-    feedDataProvider: createYoutubeFeedDataProvider({
-      eventBus: videoEventBus,
-      feedPath: 'feed',
-      contentPath: 'videos',
-      contentType: config.maximumCompatibility ? 'MP4' : 'HLS',
-    }),
-  }),
-  contentServer: createContentServer({
-    configuration: { getContentServerUrl },
-    eventBus: videoEventBus,
-    ...videoContentProvider,
-  }),
+  configuration: webServerConfiguration,
+  feedGenerator: createFeedGenerator({ feedDataProvider: videoFeedDataProvider }),
+  contentServer: videoContentServer,
 });
 
 const audioEventBus = createEventBus();
 
+const audioFeedDataProvider = createYouTubeFeedDataProvider({
+  eventBus: audioEventBus,
+  urlQuery: '?audioOnly',
+  contentType: 'MP3',
+});
+
+const audioContentServer = createContentServer({
+  configuration: { getContentServerUrl },
+  eventBus: audioEventBus,
+  streamingProvider: createStreamingProvider({
+    configuration: streamingConfiguration,
+    fetchStreamingUrl: streamingService.getAudioStreamingUrl,
+  }),
+});
+
 const audioWebServer = createWebServer({
-  configuration: {
-    feedApiRoute: '/:feedId/audio',
-    contentApiRoute: '/audio/:contentId',
-  },
-  feedGenerator: createFeedGenerator({
-    feedDataProvider: createYoutubeFeedDataProvider({
-      eventBus: audioEventBus,
-      feedPath: 'audio',
-      contentPath: 'audio',
-      contentType: 'MP3',
-    }),
-  }),
-  contentServer: createContentServer({
-    configuration: { getContentServerUrl },
-    eventBus: audioEventBus,
-    streamingProvider: createStreamingProvider({
-      configuration: { cacheStreamingUrlTimeToLive: 10 * 60 },
-      fetchStreamingUrl: youtubeService.getAudioStreamingUrl,
-    }),
-  }),
+  configuration: webServerConfiguration,
+  feedGenerator: createFeedGenerator({ feedDataProvider: audioFeedDataProvider }),
+  contentServer: audioContentServer,
 });
 
 const webServer = new Hono();
 
 webServer.get('/api/search/:searchText', async (context) => {
-  const feedId = await searchService.searchForFeedId(context.req.param('searchText'));
-  const feed = feedId ? await youtubeService.getFeed(feedId) : undefined;
+  const { searchText } = context.req.param();
+  const feedId = await searchService.searchForFeedId(searchText);
+  const feed = feedId ? await youTubeService.fetchFeed(feedId) : undefined;
 
   if (!feed) {
     return context.text('Could not find channel or playlist', 404);
@@ -156,27 +148,27 @@ webServer.get('/api/search/:searchText', async (context) => {
   return context.json(feed);
 });
 
-webServer.get('/:feedId/feed', async (context, next) => {
-  if (context.req.query('audioOnly') === undefined) {
-    return await next();
-  }
+webServer.get('/videos/:contentId{.+\\.(?:m3u8|mp4)}', (context) => {
+  const { pathname, search } = new URL(context.req.url);
 
-  return context.redirect(`/${encodeURIComponent(context.req.param('feedId'))}/audio`, 301);
+  return context.redirect(`${pathname.replace(/\.\w+$/, '')}${search}`, 301);
 });
 
-webServer.get('/videos/:videoId', async (context, next) => {
-  const videoId = context.req.param('videoId').replace(/\.m3u8$/i, '');
-  const isAudioOnly = context.req.query('audioOnly') !== undefined;
+webServer.on(
+  'GET',
+  [webServerConfiguration.feedApiRoute, webServerConfiguration.contentApiRoute],
+  async (context, next) => {
+    const isAudioOnly = (context.req.query('audioOnly') ?? 'false') !== 'false';
 
-  if (!isAudioOnly && videoId === context.req.param('videoId')) {
+    if (isAudioOnly) {
+      return await audioWebServer.fetch(context.req.raw);
+    }
+
     return await next();
-  }
-
-  return context.redirect(`/${isAudioOnly ? 'audio' : 'videos'}/${encodeURIComponent(videoId)}`, 301);
-});
+  },
+);
 
 webServer.route('/', videoWebServer);
-webServer.route('/', audioWebServer);
 
 webServer.use(serveStatic({ root: './static' }));
 webServer.get('*', serveStatic({ path: './static/index.html' }));

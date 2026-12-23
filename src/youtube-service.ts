@@ -11,9 +11,9 @@ const fetchFromYouTubeApi = <TItemSchema extends z.ZodType>(
   parameters: Record<string, string>,
   itemSchema: TItemSchema,
 ) =>
-  fetch(
-    `https://www.googleapis.com/youtube/v3/${resource}?${new URLSearchParams({ ...parameters, key: config.youtubeApiKey })}`,
-  )
+  fetch(`https://www.googleapis.com/youtube/v3/${resource}?${new URLSearchParams(parameters)}`, {
+    headers: { 'X-Goog-Api-Key': config.youtubeApiKey },
+  })
     .then(async (response) => {
       if (!response.ok) {
         throw new Error(`YouTube API request failed (${resource}) - ${await response.text()}`);

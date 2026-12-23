@@ -1,5 +1,5 @@
 export const searchForFeedId = async (searchText: string) => {
-  if (/^(UC|UU|PL)[\w-]{16,}$/.test(searchText)) {
+  if (/^(UC[\w-]{22}|(UU|PL)[\w-]{16,})$/.test(searchText)) {
     return searchText;
   }
 

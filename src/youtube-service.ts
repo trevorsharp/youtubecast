@@ -15,15 +15,17 @@ const fetchFromYouTubeApi = <TItemSchema extends z.ZodType>(
     headers: { 'X-Goog-Api-Key': config.youtubeApiKey },
   })
     .then(async (response) => {
+      const data = await response.json();
+
       if (!response.ok) {
-        throw new Error(`YouTube API request failed (${resource}) - ${await response.text()}`);
+        throw new Error(data.error.message);
       }
 
-      return response.json();
+      return data;
     })
     .then((data) => z.object({ items: z.array(itemSchema).default([]) }).parse(data).items)
     .catch((error) => {
-      console.error(error);
+      console.error(`YouTube API request failed (${resource}) - ${error.message}`);
       return [];
     });
 

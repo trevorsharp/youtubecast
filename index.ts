@@ -148,10 +148,15 @@ webServer.get('/api/search/:searchText', async (context) => {
   return context.json(feed);
 });
 
-webServer.get('/videos/:contentId{.+\\.(?:m3u8|mp4)}', (context) => {
-  const { pathname, search } = new URL(context.req.url);
+webServer.get('/videos/:contentId', async (context, next) => {
+  const { contentId } = context.req.param();
+  const videoId = contentId.replace(/\.(m3u8|mp4)$/i, '');
 
-  return context.redirect(`${pathname.replace(/\.\w+$/, '')}${search}`, 301);
+  if (videoId !== contentId) {
+    return context.redirect(`/videos/${encodeURIComponent(videoId)}`, 301);
+  }
+
+  return await next();
 });
 
 webServer.on(

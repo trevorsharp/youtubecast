@@ -1,17 +1,35 @@
 const getSearchText = (rawSearch: string) => {
-  const [path, path2] = rawSearch
-    .replace(/(.*)youtube\.com\//, '')
-    .replace(/(.*)list=/, '')
-    .replace('%40', '@')
-    .split('/')
-    .filter((segment) => segment)
-    .map((segment) => decodeURI(segment));
+  const search = rawSearch.trim();
 
-  if ((path === 'channel' || path === 'c' || path === 'user') && path2) {
-    return path2;
+  try {
+    return getYouTubeLinkTarget(search) || search;
+  } catch {
+    return search;
+  }
+};
+
+const getYouTubeLinkTarget = (search: string) => {
+  if (!/^(https?:\/\/)?([\w-]+\.)?youtube\.com\//i.test(search)) {
+    return undefined;
   }
 
-  return path ?? '';
+  const { pathname, searchParams } = new URL(search.replace(/^(https?:\/\/)?/i, 'https://'));
+  const playlistId = searchParams.get('list');
+
+  if (playlistId) {
+    return playlistId;
+  }
+
+  const [path, path2] = pathname
+    .split('/')
+    .filter((segment) => segment)
+    .map((segment) => decodeURIComponent(segment));
+
+  if (path === 'watch') {
+    return undefined;
+  }
+
+  return (path === 'channel' || path === 'c' || path === 'user') && path2 ? path2 : path;
 };
 
 export default getSearchText;

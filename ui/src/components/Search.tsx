@@ -25,7 +25,8 @@ const Search = ({ initialSearch }: { initialSearch?: string }) => {
     if (searchText && searchText !== initialSearch) {
       setIsLoading(true);
       navigate({
-        to: `/${searchText}`,
+        to: '/$',
+        params: { _splat: searchText },
       });
     }
   });

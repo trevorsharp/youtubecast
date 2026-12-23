@@ -10,7 +10,7 @@ const indexRoute = createRoute({
   component: MainPage,
   loader: async ({ params: { _splat: searchText }, abortController }) =>
     searchText
-      ? await fetch(`/api/search/${searchText}`, { signal: abortController.signal }).then(
+      ? await fetch(`/api/search/${encodeURIComponent(searchText)}`, { signal: abortController.signal }).then(
           (response) => response.json() as Promise<{ name: string; id: string; imageUrl: string; link: string }>,
         )
       : undefined,

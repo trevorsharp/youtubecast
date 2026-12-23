@@ -7,15 +7,19 @@ import type { ContentManager } from 'podcast-feeds';
 import * as streamingService from './streaming-service';
 import * as youTubeService from './youtube-service';
 
-const VIDEO_FORMAT =
-  'bestvideo[vcodec^=avc1][height<=1080]+bestaudio[acodec^=mp4a][vcodec=none]/best[vcodec^=avc1][acodec^=mp4a][height<=1080]';
+const getVideoFormat = (resolution: string) =>
+  `bestvideo[vcodec^=avc1]${resolution}+bestaudio[acodec^=mp4a][vcodec=none]/best[vcodec^=avc1][acodec^=mp4a]${resolution}`;
 
 const HLS_OUTPUT_OPTIONS = ['-f', 'hls', '-hls_playlist_type', 'vod', '-hls_flags', 'single_file'];
 const MP4_OUTPUT_OPTIONS = ['-movflags', '+faststart'];
 
 export const removeLeftoverTemporaryFiles = () => $`rm -f ./content/*.{temp,video,audio,part}*`.nothrow().quiet();
 
-export const downloadVideo = async (contentId: string, contentManager: ContentManager) => {
+export const downloadVideo = async (
+  contentId: string,
+  contentManager: ContentManager,
+  { allowLowerQuality }: { allowLowerQuality: boolean },
+) => {
   const filePath = contentManager.getContentFilePath(contentId);
   if (!filePath) {
     return;
@@ -35,7 +39,7 @@ export const downloadVideo = async (contentId: string, contentManager: ContentMa
       --quiet \
       ${streamingService.ytDlpOptions} \
       ${streamingService.videoExtractorOption} \
-      --format=${VIDEO_FORMAT} \
+      --format=${getVideoFormat(allowLowerQuality ? '[height<=1080]' : '[height=1080]')} \
       --merge-output-format=mp4 \
       --output=${downloadFilePath} \
       ${youTubeService.getVideoLink(contentId)} && \

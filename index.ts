@@ -82,11 +82,15 @@ const contentManager = config.downloadVideos
   : undefined;
 
 if (contentManager) {
+  const requestedVideoIds = new Set<string>();
+  videoEventBus.addEventListener('content-missing', ({ contentId }) => requestedVideoIds.add(contentId));
+
   createDownloadManager({
     configuration: { downloadLatestNumberOfItems: config.autoDownloadCount },
     eventBus: videoEventBus,
     contentManager,
-    downloadContent: downloadService.downloadVideo,
+    downloadContent: (contentId, contentManager) =>
+      downloadService.downloadVideo(contentId, contentManager, { allowLowerQuality: requestedVideoIds.has(contentId) }),
   });
 }
 

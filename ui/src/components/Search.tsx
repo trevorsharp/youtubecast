@@ -1,8 +1,9 @@
-import { useEffect, useState } from 'react';
-import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useNavigate } from '@tanstack/react-router';
+import { useEffect, useState } from 'react';
+import { useForm } from 'react-hook-form';
 import { z } from 'zod';
+
 import getSearchText from '../utils/getSearchText';
 import SearchInput from './SearchInput';
 
@@ -24,7 +25,8 @@ const Search = ({ initialSearch }: { initialSearch?: string }) => {
     if (searchText && searchText !== initialSearch) {
       setIsLoading(true);
       navigate({
-        to: `/${searchText}`,
+        to: '/$',
+        params: { _splat: searchText },
       });
     }
   });

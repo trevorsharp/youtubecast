@@ -120,7 +120,7 @@ const audioEventBus = createEventBus();
 const audioFeedDataProvider = createYouTubeFeedDataProvider({
   eventBus: audioEventBus,
   urlQuery: '?audioOnly',
-  contentType: 'MP3',
+  contentType: 'M4A',
 });
 
 const audioContentServer = createContentServer({

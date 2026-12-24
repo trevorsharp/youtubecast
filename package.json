@@ -15,7 +15,7 @@
   "dependencies": {
     "@hono/bun": "1.0.3",
     "hono": "4.13.16",
-    "podcast-feeds": "git+https://github.com/trevorsharp/podcast-feeds.git#161be4b0b1c6f2d2ed52e6883b8f8cf6eb483edd",
+    "podcast-feeds": "git+https://github.com/trevorsharp/podcast-feeds.git#058a6a189d9a7d76d262651f0d4482e0cd90e153",
     "zod": "4.6.6"
   },
   "overrides": {

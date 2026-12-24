@@ -39,7 +39,7 @@ export const downloadVideo = async (
       --quiet \
       ${streamingService.ytDlpOptions} \
       ${streamingService.videoExtractorOption} \
-      --format=${getVideoFormat(allowLowerQuality ? '[height<=1080]' : '[height=1080]')} \
+      --format=${getVideoFormat(allowLowerQuality ? '[height<=1080]' : '[height>720][height<=1080]')} \
       --merge-output-format=mp4 \
       --output=${downloadFilePath} \
       ${youTubeService.getVideoLink(contentId)} && \
